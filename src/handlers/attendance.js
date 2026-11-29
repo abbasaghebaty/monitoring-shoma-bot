@@ -271,13 +271,17 @@ export async function handleCheckOut({ env, chatId, user, args = [] }) {
 }
 
 // وضعیت حضور و زمان شخصی را نشان می‌دهد؛ جزئیات زمان مشترک فقط در صورت عبور از یک ساعت نمایش داده می‌شود.
+function toPersianDigits(value) {
+  return String(value).replace(/\\d/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
+}
+
 function formatStatusDuration(minutes) {
   const total = Math.max(0, Math.round(Number(minutes) || 0));
   const hours = Math.floor(total / 60);
   const remainingMinutes = total % 60;
-  if (hours && remainingMinutes) return `${hours} ساعت و ${remainingMinutes} دقیقه`;
-  if (hours) return `${hours} ساعت`;
-  return `${remainingMinutes} دقیقه`;
+  if (hours && remainingMinutes) return toPersianDigits(`${hours} ساعت و ${remainingMinutes} دقیقه`);
+  if (hours) return toPersianDigits(`${hours} ساعت`);
+  return toPersianDigits(`${remainingMinutes} دقیقه`);
 }
 
 function formatStatusMoney(amountToman) {
@@ -286,13 +290,13 @@ function formatStatusMoney(amountToman) {
 }
 
 function formatStatusDate(iso, tz) {
-  return new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-latn", {
+  return new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
     timeZone: tz, dateStyle: "full",
   }).format(new Date(iso));
 }
 
 function formatStatusTime(iso, tz) {
-  return new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-latn", {
+  return new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
     timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
   }).format(new Date(iso));
 }
@@ -316,13 +320,15 @@ export async function handleStatus({ env, chatId, user }) {
   const monthIncome = monthPayroll[employeeKey]?.incomeToman || 0;
   const sharedMinutes = monthPayroll[employeeKey]?.sharedMinutes || 0;
   const sharedIncome = monthPayroll[employeeKey]?.sharedIncomeToman || 0;
+  const sharedTotalIncome = Math.round(sharedMinutes * HOURLY_RATE_TOMAN / 60);
   const incomeSummary = payrollEligible
-    ? `📊 مانیتورینگ درآمد\n💰 درآمد امروز: ${formatStatusMoney(todayIncome)}\n💰 درآمد این ماه: ${formatStatusMoney(monthIncome)}`
+    ? `📊 مانیتورینگ درآمد\n💰 درآمد امروز: ${formatStatusMoney(todayIncome)}\n<b>💰 درآمد این ماه: ${formatStatusMoney(monthIncome)}</b>`
     : "📊 این حساب مشمول محاسبه حقوق نیست؛ اطلاعات حضور و غیاب همچنان ثبت می‌شود.";
   const sharedDetails = payrollEligible && sharedMinutes > 60
-    ? `\n\n🤝 جزئیات زمان مشترک\n⏱ مجموع زمان مشترک: ${formatStatusDuration(sharedMinutes)}\n💰 سهم شما: ${formatStatusMoney(sharedIncome)}`
+    ? `\n\n🤝 جزئیات زمان مشترک\n⏱ مجموع زمان مشترک: ${formatStatusDuration(sharedMinutes)}\n💰 مجموع مبلغ زمان مشترک: ${formatStatusMoney(sharedTotalIncome)}\n💵 سهم شما: ${formatStatusMoney(sharedIncome)}`
     : "";
   return sendMessage(env, chatId,
-    `📅 ${formatStatusDate(now.toISOString(), tz)}\n\n${state}\nمجموع ساعت ثبت‌شده امروز: ${formatStatusDuration(Math.max(done, todayWorked))}\n\n${incomeSummary}\n⏱ مجموع ساعت کارکرد این ماه: ${formatStatusDuration(monthWorked)}${sharedDetails}`
+    `📅 ${formatStatusDate(now.toISOString(), tz)}\n\n${state}\nمجموع ساعت ثبت‌شده امروز: ${formatStatusDuration(Math.max(done, todayWorked))}\n\n${incomeSummary}\n⏱ مجموع ساعت کارکرد این ماه: ${formatStatusDuration(monthWorked)}${sharedDetails}`,
+    { parse_mode: "HTML" }
   );
 }
