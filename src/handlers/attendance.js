@@ -270,7 +270,33 @@ export async function handleCheckOut({ env, chatId, user, args = [] }) {
   return sendMessage(env, chatId, `🔴 خروج ثبت شد\n🕒 ${formatTime(now, env.TIMEZONE)}\n⏱ مدت این شیفت: ${formatDuration(minutes)}`);
 }
 
-// وضعیت حضور و زمان شخصی را نشان می‌دهد؛ مبلغ حقوق از تابع تقسیم بازه‌های مشترک گرفته می‌شود.
+// وضعیت حضور و زمان شخصی را نشان می‌دهد؛ جزئیات زمان مشترک فقط در صورت عبور از یک ساعت نمایش داده می‌شود.
+function formatStatusDuration(minutes) {
+  const total = Math.max(0, Math.round(Number(minutes) || 0));
+  const hours = Math.floor(total / 60);
+  const remainingMinutes = total % 60;
+  if (hours && remainingMinutes) return `${hours} ساعت و ${remainingMinutes} دقیقه`;
+  if (hours) return `${hours} ساعت`;
+  return `${remainingMinutes} دقیقه`;
+}
+
+function formatStatusMoney(amountToman) {
+  const thousands = (Number(amountToman) || 0) / 1000;
+  return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 }).format(thousands)} هزار تومان`;
+}
+
+function formatStatusDate(iso, tz) {
+  return new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-latn", {
+    timeZone: tz, dateStyle: "full",
+  }).format(new Date(iso));
+}
+
+function formatStatusTime(iso, tz) {
+  return new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-latn", {
+    timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).format(new Date(iso));
+}
+
 export async function handleStatus({ env, chatId, user }) {
   if (!employeeOnly(user)) return sendMessage(env, chatId, "وضعیت حضور فقط برای حساب‌های کارمندی است.");
   const tz = env.TIMEZONE || "Asia/Tehran";
@@ -281,17 +307,22 @@ export async function handleStatus({ env, chatId, user }) {
   const done = await todayMinutes(env, user.telegram_id, todayStart);
   const todayWorked = await workedMinutesSince(env, user.telegram_id, todayStart);
   const monthWorked = await workedMinutesSince(env, user.telegram_id, monthStart);
-  const state = shift ? `🟢 ورود ثبت‌شده: ${formatTime(shift.check_in, tz)}` : "🔴 در حال حاضر شیفت بازی ندارید.";
+  const state = shift ? `🟢 ورود ثبت‌شده: ${formatStatusTime(shift.check_in, tz)}` : "🔴 در حال حاضر شیفت بازی ندارید.";
   const todayPayroll = await payrollDistributionSince(env, todayStart, HOURLY_RATE_TOMAN);
   const monthPayroll = await payrollDistributionSince(env, monthStart, HOURLY_RATE_TOMAN);
   const employeeKey = String(user.telegram_id);
   const payrollEligible = PAYROLL_EMPLOYEE_IDS.includes(Number(user.telegram_id));
   const todayIncome = todayPayroll[employeeKey]?.incomeToman || 0;
   const monthIncome = monthPayroll[employeeKey]?.incomeToman || 0;
+  const sharedMinutes = monthPayroll[employeeKey]?.sharedMinutes || 0;
+  const sharedIncome = monthPayroll[employeeKey]?.sharedIncomeToman || 0;
   const incomeSummary = payrollEligible
-    ? `📊 مانیتورینگ درآمد (با تقسیم زمان هم‌پوشان)\n💰 درآمد امروز: ${formatToman(todayIncome)}\n💰 درآمد این ماه: ${formatToman(monthIncome)}`
+    ? `📊 مانیتورینگ درآمد\n💰 درآمد امروز: ${formatStatusMoney(todayIncome)}\n💰 درآمد این ماه: ${formatStatusMoney(monthIncome)}`
     : "📊 این حساب مشمول محاسبه حقوق نیست؛ اطلاعات حضور و غیاب همچنان ثبت می‌شود.";
+  const sharedDetails = payrollEligible && sharedMinutes > 60
+    ? `\n\n🤝 جزئیات زمان مشترک\n⏱ مجموع زمان مشترک: ${formatStatusDuration(sharedMinutes)}\n💰 سهم شما: ${formatStatusMoney(sharedIncome)}`
+    : "";
   return sendMessage(env, chatId,
-    `📅 ${formatDate(now.toISOString(), tz)}\n\n${state}\nمجموع ساعت ثبت‌شده امروز: ${formatDuration(Math.max(done, todayWorked))}\n\n${incomeSummary}\n⏱ مجموع ساعت کارکرد این ماه: ${formatDuration(monthWorked)}`
+    `📅 ${formatStatusDate(now.toISOString(), tz)}\n\n${state}\nمجموع ساعت ثبت‌شده امروز: ${formatStatusDuration(Math.max(done, todayWorked))}\n\n${incomeSummary}\n⏱ مجموع ساعت کارکرد این ماه: ${formatStatusDuration(monthWorked)}${sharedDetails}`
   );
 }
