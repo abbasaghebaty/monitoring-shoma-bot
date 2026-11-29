@@ -117,6 +117,8 @@ export async function payrollDistributionSince(env, sinceIso, hourlyRateToman) {
   )].sort((a, b) => a - b);
 
   const allocatedMilliseconds = Object.fromEntries(PAYROLL_EMPLOYEE_IDS.map((id) => [String(id), 0]));
+  const sharedMilliseconds = Object.fromEntries(PAYROLL_EMPLOYEE_IDS.map((id) => [String(id), 0]));
+  const sharedAllocatedMilliseconds = Object.fromEntries(PAYROLL_EMPLOYEE_IDS.map((id) => [String(id), 0]));
 
   // در هر قطعه، نرخ پایه فروشگاه فقط یک بار بین افراد واجد شرایطِ حاضر تقسیم می‌شود.
   for (let index = 0; index < boundaries.length - 1; index += 1) {
@@ -130,14 +132,23 @@ export async function payrollDistributionSince(env, sinceIso, hourlyRateToman) {
     if (!activeIds.length) continue;
 
     const share = (end - start) / activeIds.length;
-    for (const id of activeIds) allocatedMilliseconds[String(id)] += share;
+    for (const id of activeIds) {
+      allocatedMilliseconds[String(id)] += share;
+      if (activeIds.length > 1) {
+        sharedMilliseconds[String(id)] += end - start;
+        sharedAllocatedMilliseconds[String(id)] += share;
+      }
+    }
   }
 
   return Object.fromEntries(PAYROLL_EMPLOYEE_IDS.map((id) => {
     const allocatedMs = allocatedMilliseconds[String(id)];
+    const sharedAllocatedMs = sharedAllocatedMilliseconds[String(id)];
     return [String(id), {
       allocatedMinutes: allocatedMs / 60000,
-      incomeToman: Math.round(allocatedMs * hourlyRateToman / 3600000)
+      incomeToman: Math.round(allocatedMs * hourlyRateToman / 3600000),
+      sharedMinutes: sharedMilliseconds[String(id)] / 60000,
+      sharedIncomeToman: Math.round(sharedAllocatedMs * hourlyRateToman / 3600000)
     }];
   }));
 }
