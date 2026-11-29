@@ -272,7 +272,7 @@ export async function handleCheckOut({ env, chatId, user, args = [] }) {
 
 // وضعیت حضور و زمان شخصی را نشان می‌دهد؛ جزئیات زمان مشترک فقط در صورت عبور از یک ساعت نمایش داده می‌شود.
 function toPersianDigits(value) {
-  return String(value).replace(/\\d/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
+  return String(value).replace(/\d/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
 }
 
 function formatStatusDuration(minutes) {
