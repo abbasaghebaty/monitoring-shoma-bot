@@ -1,5 +1,5 @@
-import { sendMessage, answerCallback } from "../telegram.js";
-import { getOpenShift, getOpenShiftOnDate, getShiftsOnDate, checkIn, checkOut, appendDayAttendance, deleteShiftsByIds, deleteDayAttendance, todayMinutes, workedMinutesSince, payrollDistributionSince } from "../db/attendance.js";
+import { sendMessage, answerCallback, editMessage } from "../telegram.js";
+import { getOpenShift, getOpenShiftOnDate, getShiftsOnDate, checkIn, checkOut, appendDayAttendance, deleteShiftsByIds, deleteDayAttendance, todayMinutes, workedMinutesSince, payrollDistributionSince, createPayrollSegment, choosePayrollSegment, closeOpenPayrollSegments } from "../db/attendance.js";
 import { formatTime, formatDuration, formatToman, formatDate, startOfLocalDayIso, startOfLocalMonthIso, localDateKey } from "../utils/time.js";
 import { mergeAttendanceIntervals } from "../utils/attendance.js";
 import { PAYROLL_EMPLOYEE_IDS } from "../db/users.js";
@@ -186,6 +186,19 @@ export async function handleAttendanceCallback({ env, callback, user }) {
   await answerCallback(env, callback.id);
   if (!employeeOnly(user)) return;
   if (data === "attcancel") return sendMessage(env, callback.message?.chat?.id, "حذف لغو شد؛ اطلاعات تغییری نکرد.");
+  const payrollMatch = data.match(/^attpay:(\d+):(abbas|sadegh|shared)$/);
+  if (payrollMatch) {
+    if (!PAYROLL_EMPLOYEE_IDS.includes(Number(user.telegram_id))) return;
+    const mode = payrollMatch[2];
+    const changed = await choosePayrollSegment(env, Number(payrollMatch[1]), mode, user.telegram_id);
+    if (!changed) return sendMessage(env, callback.message?.chat?.id, "این انتخاب قبلاً ثبت شده یا دیگر قابل تغییر نیست.");
+    const labels = { abbas: "عباس", sadegh: "صادق", shared: "مشترک" };
+    const message = callback.message;
+    if (message?.chat?.id && message?.message_id && message?.text) {
+      await editMessage(env, message.chat.id, message.message_id, message.text, { reply_markup: { inline_keyboard: [] } });
+    }
+    return sendMessage(env, callback.message?.chat?.id, "✅ نوع محاسبه حقوق این بازه ثبت شد: " + labels[mode]);
+  }
   const match = data.match(/^attdel:(\d{4}-\d{2}-\d{2})$/);
   if (!match) return;
   const tz = env.TIMEZONE || "Asia/Tehran";
@@ -244,6 +257,27 @@ export async function handleCheckIn({ env, chatId, user, args = [], msg }) {
   }
 
   const savedAt = await checkIn(env, user.telegram_id, parsed.at);
+  const isPayrollEmployee = PAYROLL_EMPLOYEE_IDS.includes(Number(user.telegram_id));
+  if (isPayrollEmployee) {
+    const otherId = PAYROLL_EMPLOYEE_IDS.find((id) => id !== Number(user.telegram_id));
+    const otherShift = await getOpenShift(env, otherId);
+    if (otherShift && new Date(otherShift.check_in).getTime() < new Date(parsed.at).getTime()) {
+      const segmentId = await createPayrollSegment(env, parsed.at, user.telegram_id);
+      if (segmentId) {
+        return sendMessage(env, chatId, `🔵 ورود ثبت شد\n🕒 ${formatTime(savedAt, tz)}`, {
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: "صادق", callback_data: `attpay:${segmentId}:sadegh`, style: "primary" },
+                { text: "عباس", callback_data: `attpay:${segmentId}:abbas`, style: "primary" }
+              ],
+              [{ text: "مشترک", callback_data: `attpay:${segmentId}:shared`, style: "success" }]
+            ]
+          }
+        });
+      }
+    }
+  }
   return sendMessage(env, chatId, `🔵 ورود ثبت شد\n🕒 ${formatTime(savedAt, tz)}`);
 }
 
@@ -267,6 +301,9 @@ export async function handleCheckOut({ env, chatId, user, args = [] }) {
     return sendMessage(env, chatId, "⚠️ زمان خروج نامعتبر است!\n\nساعت خروج باید بعد از ساعت ورود باشد.\n\nلطفاً ساعت و تاریخ ورود و خروج را بررسی و اصلاح کنید.\n\n💡 جهت اطلاعات بیشتر و مشاهده راهنمای ثبت ساعت، دستور /help را ارسال کنید.");
   }
   const { now, minutes } = await checkOut(env, shift, parsed.at);
+  if (PAYROLL_EMPLOYEE_IDS.includes(Number(user.telegram_id))) {
+    await closeOpenPayrollSegments(env, parsed.at);
+  }
   return sendMessage(env, chatId, `🔴 خروج ثبت شد\n🕒 ${formatTime(now, env.TIMEZONE)}\n⏱ مدت این شیفت: ${formatDuration(minutes)}`);
 }
 
