@@ -264,7 +264,7 @@ export async function handleCheckOut({ env, chatId, user, args = [] }) {
   const shift = await getOpenShiftOnDate(env, user.telegram_id, dayStart, dayEnd);
   if (!shift) return sendMessage(env, chatId, "⚠️ برای این تاریخ ورود بازی جهت ثبت خروج پیدا نشد.");
   if (new Date(parsed.at).getTime() <= new Date(shift.check_in).getTime()) {
-    return sendMessage(env, chatId, "⚠️ زمان خروج باید بعد از زمان ورود همان شیفت باشد.");
+    return sendMessage(env, chatId, "⚠️ زمان خروج نامعتبر است!\n\nساعت خروج باید بعد از ساعت ورود باشد.\n\nلطفاً ساعت و تاریخ ورود و خروج را بررسی و اصلاح کنید.\n\n💡 جهت اطلاعات بیشتر و مشاهده راهنمای ثبت ساعت، دستور /help را ارسال کنید.");
   }
   const { now, minutes } = await checkOut(env, shift, parsed.at);
   return sendMessage(env, chatId, `🔴 خروج ثبت شد\n🕒 ${formatTime(now, env.TIMEZONE)}\n⏱ مدت این شیفت: ${formatDuration(minutes)}`);
