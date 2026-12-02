@@ -45,6 +45,10 @@ export async function closeOpenPayrollSegments(env, endAt) {
   await env.DB.prepare(
     "UPDATE attendance_payroll_segments SET end_at = ? WHERE end_at IS NULL AND start_at < ?"
   ).bind(endAt, endAt).run();
+  // A manually backdated checkout can precede a newly opened overlap; discard that zero-length segment.
+  await env.DB.prepare(
+    "DELETE FROM attendance_payroll_segments WHERE end_at IS NULL AND start_at >= ?"
+  ).bind(endAt).run();
 }
 
 export async function checkOut(env, shift, at = new Date().toISOString()) {
