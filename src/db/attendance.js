@@ -26,6 +26,27 @@ export async function checkIn(env, telegramId, at = new Date().toISOString()) {
   return at;
 }
 
+// Ownership segments store the chosen payroll rule for each overlapping period.
+export async function createPayrollSegment(env, startAt, createdBy) {
+  const result = await env.DB.prepare(
+    "INSERT INTO attendance_payroll_segments (start_at, mode, created_by) VALUES (?, 'pending', ?)"
+  ).bind(startAt, createdBy).run();
+  return result.meta?.last_row_id;
+}
+
+export async function choosePayrollSegment(env, segmentId, mode, createdBy) {
+  const result = await env.DB.prepare(
+    "UPDATE attendance_payroll_segments SET mode = ?, decided_by = ?, decided_at = ? WHERE id = ? AND mode = 'pending'"
+  ).bind(mode, createdBy, new Date().toISOString(), segmentId).run();
+  return Boolean(result.meta?.changes);
+}
+
+export async function closeOpenPayrollSegments(env, endAt) {
+  await env.DB.prepare(
+    "UPDATE attendance_payroll_segments SET end_at = ? WHERE end_at IS NULL AND start_at < ?"
+  ).bind(endAt, endAt).run();
+}
+
 export async function checkOut(env, shift, at = new Date().toISOString()) {
   const minutes = Math.max(0, Math.round((new Date(at).getTime() - new Date(shift.check_in).getTime()) / 60000));
   const result = await env.DB.prepare("UPDATE attendance SET check_out = ?, duration_minutes = ? WHERE id = ? AND check_out IS NULL")
@@ -100,6 +121,10 @@ export async function payrollDistributionSince(env, sinceIso, hourlyRateToman) {
        AND (check_out >= ? OR check_out IS NULL)`
   ).bind(...PAYROLL_EMPLOYEE_IDS, nowIso, sinceIso).all();
 
+  const { results: segmentRows = [] } = await env.DB.prepare(
+    "SELECT id, start_at, end_at, mode FROM attendance_payroll_segments WHERE start_at < ? AND (end_at > ? OR end_at IS NULL)"
+  ).bind(nowIso, sinceIso).all();
+
   const rangeStart = new Date(sinceIso).getTime();
   const rangeEnd = now.getTime();
   const intervalsByEmployee = Object.fromEntries(PAYROLL_EMPLOYEE_IDS.map((id) => [
@@ -131,12 +156,23 @@ export async function payrollDistributionSince(env, sinceIso, hourlyRateToman) {
     );
     if (!activeIds.length) continue;
 
-    const share = (end - start) / activeIds.length;
-    for (const id of activeIds) {
-      allocatedMilliseconds[String(id)] += share;
-      if (activeIds.length > 1) {
-        sharedMilliseconds[String(id)] += end - start;
-        sharedAllocatedMilliseconds[String(id)] += share;
+    const explicit = (segmentRows || []).find((segment) => {
+      const segmentStart = new Date(segment.start_at).getTime();
+      const segmentEnd = segment.end_at ? new Date(segment.end_at).getTime() : rangeEnd;
+      return segmentStart <= start && segmentEnd >= end;
+    });
+    const mode = explicit?.mode === "pending" ? "shared" : explicit?.mode;
+    if (activeIds.length > 1 && (mode === "abbas" || mode === "sadegh")) {
+      const ownerId = mode === "abbas" ? PAYROLL_EMPLOYEE_IDS[0] : PAYROLL_EMPLOYEE_IDS[1];
+      if (activeIds.includes(ownerId)) allocatedMilliseconds[String(ownerId)] += end - start;
+    } else {
+      const share = (end - start) / activeIds.length;
+      for (const id of activeIds) {
+        allocatedMilliseconds[String(id)] += share;
+        if (activeIds.length > 1) {
+          sharedMilliseconds[String(id)] += end - start;
+          sharedAllocatedMilliseconds[String(id)] += share;
+        }
       }
     }
   }
